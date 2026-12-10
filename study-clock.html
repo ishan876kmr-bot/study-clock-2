@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Study Clock</title>
+<style>
+  :root{--y:#ffe600;--dim:#8f8400;--faint:#3a3600;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;height:100%;background:#000;color:var(--y);overflow:hidden;
+    font-family:"Noto Serif","Droid Serif",Georgia,serif;font-variant-numeric:lining-nums tabular-nums}
+  #app{position:fixed;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;background:#000;transform-origin:0 0}
+  #top{display:flex;justify-content:flex-end;gap:6px;padding:6px 8px 0}
+  .ic{min-width:46px;height:40px;border:1px solid var(--faint);background:transparent;color:var(--dim);
+      border-radius:10px;font:600 14px/1 system-ui,sans-serif;padding:0 10px}
+  .ic.on{color:var(--y);border-color:var(--dim)}
+  #stage{flex:1;min-height:0;position:relative}
+  section{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 10px}
+  section[hidden]{display:none}
+  .big{font-size:var(--fs,60px);line-height:1.05;color:var(--y);white-space:nowrap;letter-spacing:0;text-shadow:0 0 22px rgba(255,230,0,.18)}
+  .big small{font-size:.38em}
+  .sub{font:500 15px system-ui,sans-serif;color:var(--dim);letter-spacing:.06em;min-height:20px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center}
+  .btn{min-width:96px;height:52px;border:2px solid var(--y);color:var(--y);background:transparent;border-radius:14px;
+       font:600 19px system-ui,sans-serif;padding:0 20px}
+  .btn:active{background:var(--y);color:#000}
+  .btn.solid{background:var(--y);color:#000}
+  .btn.dis{opacity:.35;pointer-events:none}
+  .chip{min-width:62px;height:42px;border:1px solid var(--dim);color:var(--dim);background:transparent;border-radius:21px;font:600 16px system-ui,sans-serif;padding:0 12px}
+  .chip:active{background:var(--dim);color:#000}
+  #laps{max-width:96%;max-height:64px;overflow-y:auto;font:500 14px system-ui,sans-serif;color:var(--dim);text-align:center;line-height:1.5}
+  #laps b{color:var(--y);font-weight:600}
+  nav{display:flex;border-top:1px solid var(--faint)}
+  nav button{flex:1;height:56px;border:0;background:transparent;color:var(--dim);font:600 17px system-ui,sans-serif}
+  nav button.on{color:var(--y);box-shadow:inset 0 3px 0 var(--y)}
+  .hide-ui #top,.hide-ui nav,.hide-ui .row,.hide-ui #laps,.hide-ui .sub{display:none!important}
+  .blink{animation:bl .8s steps(2,start) infinite}
+  @keyframes bl{to{opacity:.15}}
+  @media (max-height:340px){.sub{display:none}.btn{height:44px}.chip{height:36px}nav button{height:46px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <button class="ic" id="b-fmt">24h</button>
+    <button class="ic" id="b-awake">☀ On</button>
+    <button class="ic" id="b-rot">⟳ Auto</button>
+    <button class="ic" id="b-full">⛶ Full</button>
+  </div>
+
+  <div id="stage">
+    <section id="v-clock">
+      <div class="big" id="clk">00:00:00</div>
+      <div class="sub" id="date"></div>
+    </section>
+
+    <section id="v-sw" hidden>
+      <div class="big" id="swd">00:00:00<small>.00</small></div>
+      <div class="row">
+        <button class="btn solid" id="sw-go">Start</button>
+        <button class="btn" id="sw-lap">Lap</button>
+        <button class="btn" id="sw-reset">Reset</button>
+      </div>
+      <div id="laps"></div>
+    </section>
+
+    <section id="v-tm" hidden>
+      <div class="big" id="tmd">00:25:00</div>
+      <div class="row" id="tm-set">
+        <button class="chip" data-m="5">5m</button>
+        <button class="chip" data-m="10">10m</button>
+        <button class="chip" data-m="15">15m</button>
+        <button class="chip" data-m="25">25m</button>
+        <button class="chip" data-m="45">45m</button>
+        <button class="chip" data-m="60">1h</button>
+        <button class="chip" data-m="120">2h</button>
+      </div>
+      <div class="row" id="tm-adj">
+        <button class="chip" data-a="-10">−10m</button>
+        <button class="chip" data-a="-1">−1m</button>
+        <button class="chip" data-a="1">+1m</button>
+        <button class="chip" data-a="10">+10m</button>
+      </div>
+      <div class="row">
+        <button class="btn solid" id="tm-go">Start</button>
+        <button class="btn" id="tm-reset">Reset</button>
+      </div>
+    </section>
+  </div>
+
+  <nav>
+    <button data-t="clock" class="on">Clock</button>
+    <button data-t="sw">Stopwatch</button>
+    <button data-t="tm">Timer</button>
+  </nav>
+</div>
+
+<script>
+(function(){
+  var $=function(s){return document.querySelector(s)}, $$=function(s){return document.querySelectorAll(s)};
+  var p2=function(n){return (n<10?'0':'')+n};
+
+  // ---------- settings (safe storage) ----------
+  var S={fmt:24,rot:'auto',awake:true,tmMin:25};
+  try{var sv=JSON.parse(localStorage.getItem('studyclock')||'{}');for(var k in sv)S[k]=sv[k];}catch(e){}
+  function save(){try{localStorage.setItem('studyclock',JSON.stringify(S));}catch(e){}}
+
+  // ---------- state ----------
+  var tab='clock';
+  var sw={run:false,start:0,el:0,laps:[],lastLap:0};
+  var tm={dur:S.tmMin*60000,run:false,end:0,left:S.tmMin*60000,done:false};
+
+  // ---------- layout / rotation ----------
+  var app=$('#app'), stage=$('#stage');
+  var ROTS=['auto','cw','ccw','off'], ROTL={auto:'Auto',cw:'90°',ccw:'-90°',off:'Off'};
+  function layout(){
+    var w=window.innerWidth,h=window.innerHeight,mode=S.rot;
+    var r = mode==='cw'||(mode==='auto'&&h>w) ? 'cw' : (mode==='ccw'?'ccw':'off');
+    if(r==='off'){
+      app.style.width=w+'px';app.style.height=h+'px';app.style.top='0';app.style.left='0';app.style.transform='none';
+    }else if(r==='cw'){
+      app.style.width=h+'px';app.style.height=w+'px';app.style.top='0';app.style.left=w+'px';app.style.transform='rotate(90deg)';
+    }else{
+      app.style.width=h+'px';app.style.height=w+'px';app.style.top=h+'px';app.style.left='0';app.style.transform='rotate(-90deg)';
+    }
+    fit();
+  }
+  function fit(){
+    var w=stage.clientWidth*0.94,h=stage.clientHeight;
+    var f = tab==='sw' ? 4.9 : (tab==='clock'&&S.fmt===12?4.3:4.25);
+    var hid=app.classList.contains('hide-ui');
+    var size=Math.min(w/f, h*(hid?0.8:(tab==='clock'?0.62:0.36)));
+    app.style.setProperty('--fs',Math.max(24,size)+'px');
+  }
+  window.addEventListener('resize',layout);
+  window.addEventListener('orientationchange',function(){setTimeout(layout,200)});
+
+  // ---------- tabs ----------
+  function setTab(t){
+    tab=t;
+    $$('section').forEach(function(s){s.hidden=true});
+    $('#v-'+t).hidden=false;
+    $$('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});
+    fit();render();
+  }
+  $$('nav button').forEach(function(b){b.onclick=function(){setTab(b.dataset.t)}});
+
+  // ---------- formatting ----------
+  function hms(ms){
+    var s=Math.floor(ms/1000);
+    return p2(Math.floor(s/3600))+':'+p2(Math.floor(s%3600/60))+':'+p2(s%60);
+  }
+
+  // ---------- clock ----------
+  var DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function renderClock(){
+    var d=new Date(),h=d.getHours(),ap='';
+    if(S.fmt===12){ap=h>=12?'PM':'AM';h=h%12||12;}
+    $('#clk').textContent=p2(h)+':'+p2(d.getMinutes())+':'+p2(d.getSeconds());
+    $('#date').textContent=(ap?ap+'  ·  ':'')+DAYS[d.getDay()]+', '+p2(d.getDate())+' '+MON[d.getMonth()]+' '+d.getFullYear();
+  }
+
+  // ---------- stopwatch ----------
+  function swNow(){return sw.run?sw.el+(performance.now()-sw.start):sw.el;}
+  function renderSw(){
+    var ms=swNow();
+    $('#swd').innerHTML=hms(ms)+'<small>.'+p2(Math.floor(ms%1000/10))+'</small>';
+  }
+  function fmtLap(ms){return hms(ms).replace(/^00:/,'')+'.'+p2(Math.floor(ms%1000/10));}
+  function renderLaps(){
+    var out='';
+    for(var i=sw.laps.length-1;i>=0;i--){
+      out+='<div><b>#'+(i+1)+'</b> '+fmtLap(sw.laps[i].split)+' &nbsp;|&nbsp; '+fmtLap(sw.laps[i].total)+'</div>';
+    }
+    $('#laps').innerHTML=out;
+  }
+  function swButtons(){
+    $('#sw-go').textContent=sw.run?'Stop':(sw.el>0?'Resume':'Start');
+    $('#sw-go').classList.toggle('solid',!sw.run);
+    $('#sw-lap').classList.toggle('dis',!sw.run);
+    $('#sw-reset').classList.toggle('dis',sw.run||sw.el===0);
+  }
+  $('#sw-go').onclick=function(){
+    if(sw.run){sw.el=swNow();sw.run=false;}
+    else{sw.start=performance.now();sw.run=true;}
+    swButtons();renderSw();poke();
+  };
+  $('#sw-lap').onclick=function(){
+    var t=swNow();sw.laps.push({split:t-sw.lastLap,total:t});sw.lastLap=t;renderLaps();
+  };
+  $('#sw-reset').onclick=function(){sw.run=false;sw.el=0;sw.laps=[];sw.lastLap=0;renderLaps();renderSw();swButtons();};
+
+  // ---------- timer ----------
+  var audio=null,alarmT=null;
+  function ctx(){
+    try{ if(!audio){var C=window.AudioContext||window.webkitAudioContext;audio=new C();} if(audio.state==='suspended')audio.resume(); }catch(e){}
+  }
+  function beep(){
+    if(!audio)return;
+    try{
+      for(var i=0;i<3;i++){
+        var o=audio.createOscillator(),g=audio.createGain();
+        o.type='sine';o.frequency.value=880;o.connect(g);g.connect(audio.destination);
+        var t=audio.currentTime+i*0.3;
+        g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.6,t+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t+0.22);
+        o.start(t);o.stop(t+0.25);
+      }
+    }catch(e){}
+    try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300]);}catch(e){}
+  }
+  function startAlarm(){beep();alarmT=setInterval(beep,1500);}
+  function stopAlarm(){if(alarmT){clearInterval(alarmT);alarmT=null;}}
+  function tmLeft(){return tm.run?Math.max(0,tm.end-Date.now()):tm.left;}
+  function renderTm(){
+    var l=tmLeft();
+    $('#tmd').textContent=hms(Math.ceil(l/1000)*1000);
+    $('#tmd').classList.toggle('blink',tm.done);
+  }
+  function tmButtons(){
+    var idle=!tm.run&&!tm.done&&tm.left===tm.dur;
+    $('#tm-set').style.display=idle?'flex':'none';
+    $('#tm-adj').style.display=idle?'flex':'none';
+    $('#tm-go').textContent=tm.done?'Stop':(tm.run?'Pause':(tm.left<tm.dur?'Resume':'Start'));
+    $('#tm-go').classList.toggle('solid',!tm.run);
+    $('#tm-reset').classList.toggle('dis',idle);
+  }
+  function setDur(min){
+    min=Math.max(1,Math.min(600,min));
+    tm.dur=tm.left=min*60000;S.tmMin=min;save();renderTm();
+  }
+  $$('#tm-set .chip').forEach(function(c){c.onclick=function(){setDur(+c.dataset.m);}});
+  $$('#tm-adj .chip').forEach(function(c){c.onclick=function(){setDur(Math.round(tm.dur/60000)+(+c.dataset.a));}});
+  $('#tm-go').onclick=function(){
+    ctx();
+    if(tm.done){stopAlarm();tm.done=false;tm.left=tm.dur;}
+    else if(tm.run){tm.left=tmLeft();tm.run=false;}
+    else{tm.end=Date.now()+tm.left;tm.run=true;}
+    tmButtons();renderTm();poke();
+  };
+  $('#tm-reset').onclick=function(){stopAlarm();tm.run=false;tm.done=false;tm.left=tm.dur;tmButtons();renderTm();};
+  function checkTimer(){
+    if(tm.run&&Date.now()>=tm.end){tm.run=false;tm.left=0;tm.done=true;startAlarm();tmButtons();if(focus){applyUI(true);clearTimeout(hideT);}}
+  }
+
+  // ---------- top buttons ----------
+  function topLabels(){
+    $('#b-fmt').textContent=S.fmt+'h';
+    $('#b-awake').textContent='☀ '+(S.awake?'On':'Off');$('#b-awake').classList.toggle('on',S.awake);
+    $('#b-rot').textContent='⟳ '+ROTL[S.rot];
+  }
+  $('#b-fmt').onclick=function(){S.fmt=S.fmt===24?12:24;save();topLabels();fit();render();};
+  $('#b-rot').onclick=function(){S.rot=ROTS[(ROTS.indexOf(S.rot)+1)%4];save();topLabels();layout();};
+  $('#b-awake').onclick=function(){S.awake=!S.awake;save();topLabels();wake();};
+  // ---------- focus mode: full screen, all options hidden; tap to show them ----------
+  var focus=false,hideT=null;
+  function isFS(){return document.fullscreenElement||document.webkitFullscreenElement;}
+  function applyUI(show){app.classList.toggle('hide-ui',focus&&!show);fit();}
+  function armHide(){clearTimeout(hideT);if(focus)hideT=setTimeout(function(){applyUI(false);},5000);}
+  function showUI(){if(focus){applyUI(true);armHide();}}
+  function setFocus(on){
+    focus=on;
+    try{
+      if(on&&!isFS()){var e=document.documentElement;(e.requestFullscreen||e.webkitRequestFullscreen).call(e);}
+      if(!on&&isFS()){(document.exitFullscreen||document.webkitExitFullscreen).call(document);}
+    }catch(x){}
+    $('#b-full').textContent=on?'✕ Exit':'⛶ Full';
+    clearTimeout(hideT);
+    if(on){applyUI(false);}else{applyUI(true);}
+  }
+  $('#b-full').onclick=function(e){e.stopPropagation();setFocus(!focus);};
+  app.addEventListener('click',function(){
+    if(!focus)return;
+    if(app.classList.contains('hide-ui'))showUI();else armHide();
+  });
+  function fsChange(){if(focus&&!isFS())setFocus(false);}
+  document.addEventListener('fullscreenchange',fsChange);
+  document.addEventListener('webkitfullscreenchange',fsChange);
+
+  // ---------- keep screen awake ----------
+  var lock=null;
+  function wake(){
+    try{
+      if(!S.awake){if(lock){lock.release();lock=null;}return;}
+      if('wakeLock' in navigator && !lock && document.visibilityState==='visible'){
+        navigator.wakeLock.request('screen').then(function(l){lock=l;l.addEventListener('release',function(){lock=null;});}).catch(function(){});
+      }
+    }catch(e){}
+  }
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')wake();});
+  document.addEventListener('click',function(){ctx();wake();},{passive:true});
+
+  // ---------- loop ----------
+  function render(){
+    if(tab==='clock')renderClock();
+    else if(tab==='sw')renderSw();
+    else renderTm();
+  }
+  var timer=null;
+  function loop(){
+    checkTimer();render();
+    timer=setTimeout(loop,(tab==='sw'&&sw.run)?40:100);
+  }
+  function poke(){clearTimeout(timer);loop();}
+
+  // ---------- init ----------
+  topLabels();swButtons();tmButtons();layout();setTab('clock');loop();wake();
+})();
+</script>
+</body>
+</html>
